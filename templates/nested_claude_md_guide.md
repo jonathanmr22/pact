@@ -47,7 +47,7 @@ The root file is the **behavioral core**: how to start a session, the cognitive 
 - All cognitive redirections that apply across domains
 - The full Required Checkpoints section (with format spec)
 - Hook-enforced rules index (with the WHY behind each — agents need to understand the principle, not just be blocked)
-- Cross-cutting workflow rules (TodoWrite discipline, never-overwrite-plans, never-suggest-deferring)
+- Cross-cutting workflow rules (task-list discipline — TaskCreate/TaskUpdate, never-overwrite-plans, never-suggest-deferring)
 - Pointers to subdir CLAUDE.md files (a one-line index at the top)
 - Project mission / playful design principles / domain context
 

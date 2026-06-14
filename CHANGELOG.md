@@ -7,6 +7,38 @@ PACT uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.13.2] — 2026-06-13
+
+### Fixed — Task-tool rename (Claude Code v2.1.142): TodoWrite → Task* crosswalk
+
+Claude Code **v2.1.142** disabled the `TodoWrite` tool by default, replacing it
+with the granular `TaskCreate` / `TaskUpdate` / `TaskList` / `TaskGet` family
+(source: `code.claude.com/docs/en/tools.md`). This broke the reset path of the
+TodoWrite-enforcement hook: a `PostToolUse` reset matcher that fires only on
+`TodoWrite` never triggers on a current default install, so once the counter
+reaches its threshold the next Edit/Write/Bash is **blocked with no in-session
+way to clear it** — a hard deadlock for any agent doing long stretches of work.
+
+  - **`pact-todowrite-enforce.sh`** — the documented reset matcher is now
+    `TodoWrite|TaskCreate|TaskUpdate` (a task-list update from either generation
+    clears the counter). The block message and routing comments reference
+    `TaskCreate`/`TaskUpdate`. `TodoWrite` is retained for back-compat
+    (`CLAUDE_CODE_ENABLE_TASKS=0` re-enables it).
+  - **`pact-session-state-update.{sh,py}`** — the session-state ledger now
+    tracks a `task` bucket for the Task* family (it previously counted only
+    `todowrite`, which no longer fires); the matcher includes
+    `TaskCreate|TaskUpdate|TaskList|TaskGet`.
+  - **Docs** — `nested_claude_md_guide.md` references task-list discipline.
+
+### Migration
+
+If you wired the enforcement hook per earlier docs (a `PostToolUse` reset on
+`TodoWrite` only), change that matcher to `TodoWrite|TaskCreate|TaskUpdate` in
+your `.claude/settings.json` — otherwise the counter never resets on current
+Claude Code and the hook will deadlock.
+
+---
+
 ## [0.13.1] — 2026-05-11
 
 ### Added — Documentation Discipline Hooks

@@ -232,16 +232,37 @@ def stats():
     return {'total': total, 'by_type': dict(by_type), 'by_project': dict(by_project)}
 
 
+def _first_existing(*candidates):
+    """Return the first path in *candidates* that exists, else None."""
+    for c in candidates:
+        if c and os.path.exists(c):
+            return c
+    return None
+
+
 def reindex(project_root):
-    """Re-index all PACT knowledge files from a project."""
+    """Re-index all PACT knowledge files from a project.
+
+    Path layout differs across PACT projects, so each knowledge source is
+    resolved against a list of known locations (current layout first, legacy
+    layout as fallback):
+      - bugs:      bugs/ (repo root)        | .claude/bugs/
+      - solutions: bugs/_SOLUTIONS.yaml     | .claude/bugs/_SOLUTIONS.yaml
+      - research:  knowledge/research/      | docs/reference/research/
+      - feedback:  bugs/_FEEDBACK.jsonl     | .claude/bugs/_FEEDBACK.jsonl
+                   | ~/.claude/pact-ratings.jsonl
+    """
     import yaml
 
     project_name = os.path.basename(os.path.abspath(project_root))
     indexed = 0
 
     # ── Bugs ──
-    bugs_dir = os.path.join(project_root, '.claude', 'bugs')
-    if os.path.isdir(bugs_dir):
+    bugs_dir = _first_existing(
+        os.path.join(project_root, 'bugs'),
+        os.path.join(project_root, '.claude', 'bugs'),
+    )
+    if bugs_dir and os.path.isdir(bugs_dir):
         for root, dirs, files in os.walk(bugs_dir):
             for f in files:
                 if f.startswith('_') or not f.endswith('.yaml'):
@@ -289,8 +310,11 @@ def reindex(project_root):
                     print(f'  SKIP {rel_path}: {e}', file=sys.stderr)
 
     # ── Solutions ──
-    solutions_file = os.path.join(project_root, '.claude', 'bugs', '_SOLUTIONS.yaml')
-    if os.path.isfile(solutions_file):
+    solutions_file = _first_existing(
+        os.path.join(project_root, 'bugs', '_SOLUTIONS.yaml'),
+        os.path.join(project_root, '.claude', 'bugs', '_SOLUTIONS.yaml'),
+    )
+    if solutions_file and os.path.isfile(solutions_file):
         try:
             with open(solutions_file, 'r', encoding='utf-8') as fh:
                 data = yaml.safe_load(fh.read())
@@ -306,8 +330,11 @@ def reindex(project_root):
             print(f'  SKIP _SOLUTIONS.yaml: {e}', file=sys.stderr)
 
     # ── Research ──
-    research_dir = os.path.join(project_root, 'docs', 'reference', 'research')
-    if os.path.isdir(research_dir):
+    research_dir = _first_existing(
+        os.path.join(project_root, 'knowledge', 'research'),
+        os.path.join(project_root, 'docs', 'reference', 'research'),
+    )
+    if research_dir and os.path.isdir(research_dir):
         for f in os.listdir(research_dir):
             if f.startswith('_') or not f.endswith('.yaml'):
                 continue
@@ -329,11 +356,12 @@ def reindex(project_root):
                 print(f'  SKIP {rel_path}: {e}', file=sys.stderr)
 
     # ── Feedback ──
-    feedback_file = os.path.join(bugs_dir, '_FEEDBACK.jsonl')
-    if not os.path.isfile(feedback_file):
-        # Check old location
-        feedback_file = os.path.join(PACT_DIR, 'pact-ratings.jsonl')
-    if os.path.isfile(feedback_file):
+    feedback_file = _first_existing(
+        os.path.join(project_root, 'bugs', '_FEEDBACK.jsonl'),
+        os.path.join(project_root, '.claude', 'bugs', '_FEEDBACK.jsonl'),
+        os.path.join(PACT_DIR, 'pact-ratings.jsonl'),
+    )
+    if feedback_file and os.path.isfile(feedback_file):
         try:
             with open(feedback_file, 'r', encoding='utf-8') as fh:
                 for i, line in enumerate(fh):
