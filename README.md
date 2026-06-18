@@ -415,6 +415,8 @@ Multi-tree governance board (TREE → INITIATIVE → FEATURE → TASK) with Kanb
 
 Local embeddings (no API keys) index bugs, solutions, research, and feedback. Query with natural language instead of grepping filenames. `/pact-recall` slash command for inline search. Auto-indexed when knowledge files are created.
 
+Works in **locked-down / restricted environments** too: if the default `tokenizers`/`onnxruntime`/`sqlite-vec` (Rust/binary) deps can't be installed, PACT auto-falls back to a **numpy-only** backend whose model weights ship in-repo — a plain clone just works, no Rust, no download.
+
 **[Vector memory setup and CLI →](docs/vector-memory.md)**
 
 ### Compound Intelligence — Knowledge that grows

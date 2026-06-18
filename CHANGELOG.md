@@ -7,6 +7,45 @@ PACT uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.14.0] — 2026-06-17
+
+### Added — Rust-free / numpy-only vector-memory backend
+
+PACT's vector memory embeds with HuggingFace **`tokenizers`**, whose core is
+**Rust**. On locked-down or restricted hosts (e.g. a corporate Windows VM with no
+compiler and no reachable package index) that wheel often can't be installed and
+pip falls back to a source build → needs Rust → fails. `onnxruntime` and
+`sqlite-vec` add two more per-Python-version binary wheels.
+
+New `templates/memory/numpy_only/` provides a backend whose **only runtime dependency
+is `numpy`**:
+
+- `pact_embed_pure.py` — pure-Python WordPiece tokenizer + pure-numpy
+  all-MiniLM-L6-v2 forward pass (replaces `tokenizers` + `onnxruntime`).
+- `pact_store_numpy.py` — `NumpyVecStore`: stdlib `sqlite3` + numpy brute-force
+  cosine (replaces the `sqlite-vec` extension). Sub-ms at PACT corpus scale.
+- `minilm_l6_v2.npz` (fp16, ~40 MB, Apache-2.0 weights) + `tokenizer.json` — ship
+  **in-repo** so a plain clone has them; no LFS, no download. Upcast to fp32 at load.
+- `build_numpy_bundle.py` — maintainer tool to regenerate the weight files.
+
+`pact-memory.py` now **auto-detects** the missing binary deps and transparently
+uses this backend (`embed()` → numpy; `get_db()`/`store()`/`query()` → sqlite3 +
+numpy KNN). Machines that have the binary deps are unaffected — the fast path runs
+first and is byte-identical. Verified numerically identical to the
+`tokenizers`+`onnxruntime` path (token ids exact, embedding cosine 1.000000,
+nearest-neighbour ranking identical; fp16 weight diff ≤ 2.4e-4).
+
+### Added — 7 cognitive-redirect triggers (pending_validation)
+
+`templates/hooks/lib/cognitive_triggers.yaml` gains seven production-observed
+behavioral-failure triggers, kept on cost-asymmetry under a `pending_validation`
+divider until the validator re-measures them: `holding_pattern_idle`,
+`retry_loop_no_docs`, `external_config_guess`, `unverified_capability_claim`,
+`napkin_math`, `wishlist_without_grep`, `todo_without_pact_task`. New dedup
+categories (`scope_drift`, `math_discipline`, `pact_task_drift`).
+
+---
+
 ## [0.13.2] — 2026-06-13
 
 ### Fixed — Task-tool rename (Claude Code v2.1.142): TodoWrite → Task* crosswalk

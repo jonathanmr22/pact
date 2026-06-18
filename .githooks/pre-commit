@@ -24,9 +24,15 @@ if [ -z "$TERMS" ]; then
   exit 0
 fi
 
-# Files to skip — the hook's own config legitimately contains the
-# forbidden terms it enforces; scanning it would be circular.
-SKIP_PATHS_RE='^\.githooks/'
+# Files to skip:
+#  - the hook's own config legitimately contains the forbidden terms it
+#    enforces; scanning it would be circular.
+#  - vendored third-party model assets (an embedding tokenizer's vocab is a
+#    fixed public English/WordPiece word list whose entries are ordinary
+#    dictionary words and common names, NOT consuming-project leaks; the
+#    .npz/.onnx weights are binary). These are regenerated from upstream, never
+#    hand-authored, so a project name cannot enter through them.
+SKIP_PATHS_RE='^\.githooks/|(^|/)tokenizer\.json$|\.npz$|\.onnx$'
 
 # List staged files (Added/Copied/Modified/Renamed only), filter out skips,
 # then diff each remaining file and scan added lines.

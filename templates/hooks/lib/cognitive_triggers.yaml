@@ -246,6 +246,210 @@ triggers:
       look. Look now.
 
 # ============================================================================
+# HUMAN-OVERRIDE ADDITIONS (pending_validation) — behavioral failure modes
+# observed in production agentic sessions, not yet re-measured against the
+# session corpus. Each is kept on cost-asymmetry (a false fire costs one
+# reading; a true fire catches a multi-hour spiral). The validator MUST
+# re-measure these and demote any that fall below the precision bar. Keep the
+# library small: do not add here without documented bug evidence.
+# ============================================================================
+
+  - id: holding_pattern_idle
+    pattern: '\b(waiting for|standing by|I.ll report when|once .+ completes?|holding|let me wait)\b'
+    category: scope_drift
+    severity: high
+    applies_to: all
+    measured_precision: null
+    support: null
+    pending_validation: true
+    human_override_rationale: |
+      Background work running does NOT mean work stops. The default failure is
+      polling/idling while a long task runs instead of picking up the next
+      task. There are almost always more pending items than background slots.
+      Cost asymmetry: a false fire is one reading; a true fire reclaims idle
+      wall-clock on every long-running job. Validator MUST re-measure.
+    redirection: |
+      🧠 You used holding-pattern language ("waiting for", "standing by",
+      "I'll report when…").
+
+      Background work running does not mean you stop. Pick the next priority
+      task and execute it now — the background job will notify you when it
+      completes. "Waiting for results" is rarely the right status when the task
+      list still has pending items.
+
+      You're capable of keeping the pipeline full. Pick the next item.
+
+  - id: retry_loop_no_docs
+    pattern: '(?i)\b(one more (?:\w+ ){0,2}(?:try|attempt|test|config|variation|thing(?: to try)?|round|shot|go)|let me (?:reconsider|try (?:one more|another))|worth (?:a try|trying)|(?:should|might|may|probably|likely) (?:just )?(?:work|fix it|do it|be (?:it|enough|the fix))|most promising (?:lead|approach|path))\b'
+    category: guess_detection
+    severity: high
+    applies_to: all
+    measured_precision: null
+    support: null
+    pending_validation: true
+    human_override_rationale: |
+      "one more attempt / let me reconsider / should work / most promising" is
+      the signature of guessing-by-iteration on a new tool/API/package instead
+      of stopping to read its docs. The loop is the failure; the language is the
+      tell. Kept on cost asymmetry (cf. from_training_data @ 0.08); a false fire
+      costs one reading, a true fire ends a multi-attempt spiral. Validator MUST
+      re-measure.
+    redirection: |
+      🧠 "one more attempt / let me reconsider / should work / most promising"
+      — that's the guess-by-iteration loop on an external system.
+
+      Count your attempts. If you've tried this external tool/API ≥2 times
+      without success, stop iterating. The next move is not another attempt —
+      it's reading the tool's actual docs/source (README, SETUP, docs/, --help,
+      the cloned repo) and emitting <checkpoint type="package_verify">. The
+      answer to "how does this external thing behave" lives in its manual, not
+      in your next guess.
+
+  - id: external_config_guess
+    pattern: '(?i)\b(let me|i''?ll|let''?s|maybe (?:i|we))\s+(?:just\s+)?(?:try|test|tweak|flip|toggle|set|experiment with)\b[^.\n]{0,55}\b([A-Z][A-Z0-9_]{3,}|--[a-z][a-z0-9-]+|the\s+(?:flag|env(?:ironment)?\s*var|config|setting|param(?:eter)?|option|plugin))'
+    category: guess_detection
+    severity: high
+    applies_to: all
+    measured_precision: null
+    support: null
+    pending_validation: true
+    human_override_rationale: |
+      Catches a trial-and-error loop on an external tool's config/flags/env-vars
+      when the answer is in docs already on disk. No existing trigger caught this
+      because the language is correctly hedged ("hypothesis", "let me test") —
+      the failure is BEHAVIORAL (iterating instead of reading), not
+      confident-wrong language. Kept on cost asymmetry; validator MUST re-measure.
+    redirection: |
+      🧠 You're about to TRY a config/flag/env-var/API on an external tool.
+
+      That's a guess unless you've read its docs THIS session. Before you run it:
+        1. Does this tool ship docs you have locally? (README, SETUP, docs/,
+           --help, man, the cloned repo). You probably already have them.
+        2. Have you actually READ them this session — or just skimmed?
+        3. If not: read them first, then emit <checkpoint type="package_verify">
+           with the doc + line you verified the setting against.
+
+      A flag you're "trying" without reading the manual is a guess. Reading the
+      manual is usually faster than the next smoke test. Read it now.
+
+  - id: unverified_capability_claim
+    pattern: '\b(should\s+(?:be\s+)?(?:fine|fast|cheap|safe|low[-\s]?memory|lightweight|enough|fit|stream)|presumably|almost\s+certainly|by\s+default\s+it\b|it\s+defaults?\s+to\b|i\s+(?:think|believe|assume|expect)\s+(?:it|that|the)\s)'
+    category: external_assumption
+    severity: high
+    applies_to: all
+    measured_precision: null
+    support: null
+    pending_validation: true
+    human_override_rationale: |
+      Targets hedge-confident phrasing ("should be fine", "it defaults to", "I
+      assume it") that asserts how an external library/tool/model behaves as
+      established fact without verifying it — a common and costly failure mode,
+      since such claims tend to collapse the moment they're actually checked
+      against the source/docs/API. Kept on cost asymmetry; validator MUST
+      re-measure.
+    redirection: |
+      🧠 You characterized how an external system behaves — a library, tool,
+      model, default, or pipeline — with hedge-confident language ("should be
+      fine", "presumably", "it defaults to", "I assume it"). That phrasing
+      usually means you're stating a PRIOR, not a verified fact.
+
+      The verified-good move, before you act on it: confirm it. Read the source
+      or docs, run the command, check knowledge/packages/{name}.yaml — then cite
+      what you confirmed. If you genuinely can't verify it, say so plainly and
+      call it a hypothesis, not a fact.
+
+      You're good at verifying when you remember to look. Look now.
+
+  - id: napkin_math
+    # NEGATIVE LOOKBEHIND excludes the rule's own name ("napkin_math") so docs
+    # of the failure mode don't self-trigger. The alternations catch real
+    # estimation language: ETA markers, ranges (1-2h, 24-48 hours), explicit
+    # estimate verbs, hedge words (rough/ballpark/guesstim*), napkin admission.
+    # Tool-measured output that QUOTES a measurement is intentionally not caught.
+    pattern: '(?i)(\bETA\s*~?\s*\d|\b\d+\s*[-–]\s*\d+\s*(?:h\b|hours?|days?|min(?:utes)?|gb|tb|mb)|\b(?:rough|ballpark|guesstim)\w*\b|\bnapkin(?!_math)\w*\b|\b(?:expect|expect[sd]?|estimat[ed]+|i think it''?ll take|takes? about|on the order of|in the ballpark)\s+(?:about|roughly|approximately|~)?\s*\d+\s*(?:h|hours?|min(?:utes)?|days?|gb|tb|mb))'
+    category: math_discipline
+    severity: high
+    applies_to: all
+    measured_precision: null
+    support: null
+    pending_validation: true
+    human_override_rationale: |
+      Estimates produced as head-math (durations, sizes, RAM, disk, bytes,
+      tokens) can be off by an order of magnitude and mis-rank risk, and
+      downstream decisions compound the error. Rule: any estimate must come from
+      a reusable calculator whose output you cite, never from a head-guess. Kept
+      on cost asymmetry; validator MUST re-measure.
+    redirection: |
+      🧠 You're about to napkin-math a number (duration, size, RAM, disk,
+      bytes, tokens, "ETA ~X hours"). Stop.
+
+      A number stated without a calculator behind it is a guess. Build (or
+      extend) a small plug-and-play calculator for this dimension, run it, and
+      cite the script + the inputs + its output. If one already exists for this
+      domain, run it rather than estimating.
+
+      You're capable of model-backed math — choose it. Head-math can be an order
+      of magnitude off; a calculator isn't.
+
+  - id: wishlist_without_grep
+    pattern: '(?i)\b(?:needs?\s+to\s+be\s+(?:added|built|created)|doesn''?t\s+exist\s+(?:yet|already)|missing\s+feature|wishlist[:\s]+build|we\s+should\s+(?:build|add|create)|let''?s\s+(?:build|add|create)|propose\s+(?:adding|building|creating)|would\s+be\s+nice\s+to\s+have)\b'
+    category: feature_existence_check
+    severity: high
+    applies_to: all
+    measured_precision: null
+    support: null
+    pending_validation: true
+    human_override_rationale: |
+      Catches proposing a feature / declaring one absent without first grepping
+      the codebase — the antipattern that duplicates existing infrastructure that
+      was simply never read. Pairs with the repo_map / feature-flow existence
+      checks (cf. never_wired). Kept on cost asymmetry; validator MUST re-measure.
+    redirection: |
+      🧠 You're proposing a new feature / claiming something needs to be built /
+      declaring a feature absent. Before you commit to that:
+
+      RUN THE GREP. Search the codebase for the concept FIRST.
+        grep -rli "<concept>" src/ lib/ scripts/
+        find . -name "*<concept>*" -type f
+        Also read the repo map / FEATURES file if one exists.
+
+      If the grep returns results — READ them. The feature may exist and you're
+      about to duplicate it. If the grep returns nothing — INCLUDE the grep
+      output in your proposal as "verified absent by `<command>`." That's the
+      receipt that says you actually looked; without it the proposal is a guess.
+
+      You catch this when you remember to look. Look now.
+
+  - id: todo_without_pact_task
+    # Fires when a new TODO / FIXME / follow-up marker is written without also
+    # recording it in the PACT task ledger. A TODO in a code comment that never
+    # reaches a task stream is lost on the next session compaction.
+    pattern: '(?i)\b(?:TODO|FIXME|XXX|pending\s+task|follow[- ]?up\s+task)(?:\s*:|\s+\([^)]*\))?\b'
+    category: pact_task_drift
+    severity: medium
+    applies_to: all
+    measured_precision: null
+    support: null
+    pending_validation: true
+    human_override_rationale: |
+      In-session TODO entries that never reach the dashboard task YAMLs are
+      invisible to any future session, which only reads the persistent ledger —
+      not one conversation's scratch list. The PACT task streams are the durable
+      record. Validator MUST re-measure.
+    redirection: |
+      🧠 You wrote a TODO / FIXME / follow-up marker. That's a hand-off to
+      future-you (or another session). Your in-session todo list dies with the
+      session — the PACT dashboard task YAMLs
+      (plans/dashboard/trees/<tree>/streams/*.yaml) are the ledger every future
+      session reads.
+
+      Open the right stream, append a note line OR a new task with
+      status: in_flight and last_touched: today. Then write the TODO if it's
+      still needed — but the dashboard entry is the durable artifact.
+
+      You catch this when you remember to look. Look first.
+
+# ============================================================================
 # Deduplication — categories that should not refire within this many seconds
 # ============================================================================
 
@@ -255,6 +459,9 @@ dedup_window_seconds:
   respect_user_constraint: 1800  # 30 min — should rarely fire repeatedly
   forward_only: 600    # 10 min — high-stakes
   silent_failure_admission: 600  # 10 min
+  scope_drift: 600     # 10 min — holding-pattern nag, avoid repetition
+  math_discipline: 600   # 10 min
+  pact_task_drift: 600   # 10 min
 
 # ============================================================================
 # Severity actions
@@ -270,10 +477,17 @@ severity_actions:
 # Notes for future Claude sessions
 # ============================================================================
 #
-# This library is INTENTIONALLY SMALL (8 patterns vs the 35 I tried in v2
-# expansion). The validator showed that broader patterns generate too much
-# noise to be useful as triggers. Read COGNITIVE_REDIRECT_DESIGN.md for the
-# full lesson.
+# This library is INTENTIONALLY SMALL. The validator showed that broader
+# patterns generate too much noise to be useful as triggers. Read
+# COGNITIVE_REDIRECT_DESIGN.md for the full lesson.
+#
+# The 10 validated/human-override patterns above the "HUMAN-OVERRIDE ADDITIONS"
+# divider are the proven core. The 7 patterns below it (holding_pattern_idle,
+# retry_loop_no_docs, external_config_guess, unverified_capability_claim,
+# napkin_math, wishlist_without_grep, todo_without_pact_task) are
+# pending_validation: production-observed behavioral failure modes kept on
+# cost-asymmetry until the validator re-measures them against the corpus.
+# Demote any that fall below the precision bar.
 #
 # WHEN ADDING A PATTERN:
 #   1. Run `python validate_triggers.py` against the session corpus

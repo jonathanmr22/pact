@@ -1,3 +1,8 @@
 # Normalize text files to LF in the repository.
 # Prevents CRLF churn from Windows / OneDrive sync showing every line as "changed".
 * text=auto eol=lf
+
+# Binary assets — never LF-normalize (would corrupt them). The numpy-only embedding
+# weights ship in-repo so they arrive through a plain clone on locked-down hosts.
+*.npz binary
+*.onnx binary

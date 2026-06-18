@@ -15,6 +15,11 @@ PACT's knowledge lives in structured YAML files — bug reports, reusable soluti
 - **Model size:** ~80MB (downloads once to `~/.cache/pact-models/`)
 - **Max tokens per document:** 256
 
+The default stack uses `tokenizers` + `onnxruntime` + `sqlite-vec` (fast, but
+binary/Rust wheels). On hosts where those can't be installed, PACT
+**automatically falls back** to a numpy-only backend — see
+[Locked-down / restricted install](#locked-down--restricted-install-no-rust).
+
 ---
 
 ## Quick Start
@@ -31,6 +36,43 @@ python .claude/memory/pact-memory.py stats
 ```
 
 Or use the `/pact-recall` slash command in Claude Code for inline search.
+
+---
+
+## Locked-down / restricted install (no Rust)
+
+The default embedding path uses HuggingFace **`tokenizers`**, whose core is
+**Rust**. On a locked-down or restricted host (e.g. a corporate Windows VM with
+no compiler and no reachable package index) that wheel often can't be installed —
+pip falls back to a source build, which needs Rust, and fails. `onnxruntime` and
+`sqlite-vec` add two more binary wheels.
+
+PACT ships a backend whose **only runtime dependency is `numpy`**, in
+[`templates/memory/numpy_only/`](../templates/memory/numpy_only/):
+
+| Layer | Default (Rust/binary) | numpy-only backend |
+|-------|----------------------|-----------------|
+| Tokenizer | `tokenizers` (Rust) | pure-Python WordPiece |
+| Embedding | `onnxruntime` (C++) | pure-numpy BERT + fp16 `.npz` weights |
+| Vector store | `sqlite-vec` (C ext) | stdlib `sqlite3` + numpy brute-force KNN |
+
+The weights (`minilm_l6_v2.npz`, fp16 ~40MB, Apache-2.0) and `tokenizer.json`
+**ship in the repo**, so a plain `git clone` already has them — no LFS, no
+download. `pact-memory.py` **auto-detects** the missing binary deps and uses this
+backend transparently; nothing to configure. Hosts that *do* have the fast deps
+are unaffected (the fast path runs first and is byte-identical).
+
+**It just works after a clone** — the only prerequisite is `numpy`
+(`python -c "import numpy"`, almost always already present; it's the one wheel to
+vendor offline if not). The corpus-`reindex` path additionally needs PyYAML
+(pure-Python, not Rust); plain `query`/`store` do not.
+
+Verified numerically identical to the default path: token ids exact, embedding
+cosine 1.000000, nearest-neighbour ranking identical (fp16 weight diff ≤ 2.4e-4).
+Full details + standalone usage: [`templates/memory/numpy_only/README.md`](../templates/memory/numpy_only/README.md).
+
+Maintainers regenerate the weight files with `build_numpy_bundle.py` on a
+connected machine.
 
 ---
 

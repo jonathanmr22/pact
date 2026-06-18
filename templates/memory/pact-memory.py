@@ -45,6 +45,8 @@ MAX_TOKENS = 256
 _tokenizer = None
 _session = None
 _model_dir = None
+_pure_embed_fn = None    # set if falling back to the Rust-free numpy backend
+_HAS_SQLITE_VEC = None   # determined lazily in get_db()
 
 
 def get_model_dir():
@@ -75,14 +77,62 @@ def get_model_dir():
     return _model_dir
 
 
+def _numpy_model_dir():
+    """Locate a Rust-free embedding bundle (minilm_l6_v2.npz + tokenizer.json).
+
+    Search order: $PACT_NUMPY_MODEL_DIR, the bundled numpy_only/ dir next to this file (and
+    its default numpy_only/pact_numpy_bundle/ build output), then any hf-cache
+    snapshot that has had an npz staged alongside its tokenizer.json.
+    """
+    import glob
+    here = os.path.dirname(os.path.abspath(__file__))
+    cache = os.path.join(os.path.expanduser('~'), '.cache', 'pact-models')
+    candidates = [
+        os.environ.get('PACT_NUMPY_MODEL_DIR'),
+        os.path.join(here, 'numpy_only'),
+        os.path.join(here, 'numpy_only', 'pact_numpy_bundle'),
+    ] + glob.glob(os.path.join(cache, 'models--*all-MiniLM-L6-v2', 'snapshots', '*'))
+    for d in candidates:
+        if d and os.path.exists(os.path.join(d, 'minilm_l6_v2.npz')) \
+                and os.path.exists(os.path.join(d, 'tokenizer.json')):
+            return d
+    return None
+
+
+def _init_pure_embed(reason=None):
+    """Return a numpy-only embed(texts) closure, or raise if no bundle is found."""
+    d = _numpy_model_dir()
+    if not d:
+        raise RuntimeError(
+            'PACT embedding deps (tokenizers/onnxruntime) are unavailable and no '
+            'Rust-free bundle was found. Build one with '
+            'templates/memory/numpy_only/build_numpy_bundle.py and set PACT_NUMPY_MODEL_DIR '
+            'to its folder. Original error: %r' % (reason,))
+    numpy_only_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'numpy_only')
+    if numpy_only_dir not in sys.path:
+        sys.path.insert(0, numpy_only_dir)
+    import pact_embed_pure as pep
+    print('[PACT Memory] tokenizers/onnxruntime unavailable — using Rust-free numpy '
+          'backend (%s).' % d, file=sys.stderr)
+    return lambda texts: pep.embed(texts, d)
+
+
 def embed(texts):
     """Embed a list of strings into normalized vectors. Returns numpy array (N, 384)."""
-    global _tokenizer, _session
+    global _tokenizer, _session, _pure_embed_fn
     import numpy as np
 
+    # Rust-free numpy fallback (resolved once when the binary deps are missing).
+    if _pure_embed_fn is not None:
+        return _pure_embed_fn(texts)
+
     if _tokenizer is None:
-        from tokenizers import Tokenizer
-        import onnxruntime as ort
+        try:
+            from tokenizers import Tokenizer
+            import onnxruntime as ort
+        except ImportError as e:
+            _pure_embed_fn = _init_pure_embed(e)
+            return _pure_embed_fn(texts)
 
         model_dir = get_model_dir()
         _tokenizer = Tokenizer.from_file(os.path.join(model_dir, 'tokenizer.json'))
@@ -118,14 +168,16 @@ def serialize_f32(vector):
 
 
 def get_db():
-    """Open the pact-memory database, creating tables if needed."""
+    """Open the pact-memory database, creating tables if needed.
+
+    Uses the sqlite-vec extension for KNN when available; otherwise falls back to
+    a plain BLOB table searched by numpy brute-force cosine (see query()). Sets
+    the module-level _HAS_SQLITE_VEC flag that store()/query() branch on."""
+    global _HAS_SQLITE_VEC
     os.makedirs(PACT_DIR, exist_ok=True)
     db = sqlite3.connect(DB_PATH)
-    db.enable_load_extension(True)
-    import sqlite_vec
-    sqlite_vec.load(db)
 
-    db.executescript(f'''
+    db.executescript('''
         CREATE TABLE IF NOT EXISTS pact_docs (
             id TEXT PRIMARY KEY,
             type TEXT NOT NULL,        -- bug, solution, research, feedback
@@ -136,11 +188,21 @@ def get_db():
             created_at TEXT DEFAULT (datetime('now')),
             updated_at TEXT DEFAULT (datetime('now'))
         );
-        CREATE VIRTUAL TABLE IF NOT EXISTS pact_vec USING vec0(
+    ''')
+
+    try:
+        db.enable_load_extension(True)
+        import sqlite_vec
+        sqlite_vec.load(db)
+        db.execute(f'''CREATE VIRTUAL TABLE IF NOT EXISTS pact_vec USING vec0(
             id TEXT PRIMARY KEY,
             embedding float[{EMBEDDING_DIM}]
-        );
-    ''')
+        )''')
+        _HAS_SQLITE_VEC = True
+    except Exception:
+        # Rust-free / no-binary-extension fallback (e.g. restricted corp VM).
+        _HAS_SQLITE_VEC = False
+        db.execute('CREATE TABLE IF NOT EXISTS pact_vec_np (id TEXT PRIMARY KEY, embedding BLOB)')
     return db
 
 
@@ -161,9 +223,14 @@ def store(doc_id, doc_type, text, file=None, project=None, metadata=None):
     ''', (doc_id, doc_type, text, file, project, json.dumps(metadata) if metadata else None))
 
     # Upsert vector
-    db.execute('DELETE FROM pact_vec WHERE id = ?', (doc_id,))
-    db.execute('INSERT INTO pact_vec (id, embedding) VALUES (?, ?)',
-               (doc_id, serialize_f32(vec)))
+    if _HAS_SQLITE_VEC:
+        db.execute('DELETE FROM pact_vec WHERE id = ?', (doc_id,))
+        db.execute('INSERT INTO pact_vec (id, embedding) VALUES (?, ?)',
+                   (doc_id, serialize_f32(vec)))
+    else:
+        db.execute('INSERT INTO pact_vec_np (id, embedding) VALUES (?, ?) '
+                   'ON CONFLICT(id) DO UPDATE SET embedding=excluded.embedding',
+                   (doc_id, serialize_f32(vec)))
 
     db.commit()
     db.close()
@@ -174,14 +241,29 @@ def query(text, top_k=5, doc_type=None, project=None):
     db = get_db()
     vec = embed([text])[0]
 
-    # KNN search via sqlite-vec
-    rows = db.execute('''
-        SELECT v.id, v.distance
-        FROM pact_vec v
-        WHERE v.embedding MATCH ?
-        ORDER BY v.distance
-        LIMIT ?
-    ''', (serialize_f32(vec), top_k * 3)).fetchall()  # over-fetch for filtering
+    # KNN search — sqlite-vec when available, else numpy brute-force cosine
+    if _HAS_SQLITE_VEC:
+        rows = db.execute('''
+            SELECT v.id, v.distance
+            FROM pact_vec v
+            WHERE v.embedding MATCH ?
+            ORDER BY v.distance
+            LIMIT ?
+        ''', (serialize_f32(vec), top_k * 3)).fetchall()  # over-fetch for filtering
+    else:
+        import numpy as np
+        allrows = db.execute('SELECT id, embedding FROM pact_vec_np').fetchall()
+        if not allrows:
+            db.close()
+            return []
+        ids = [r[0] for r in allrows]
+        mat = np.vstack([np.frombuffer(r[1], dtype=np.float32) for r in allrows])
+        sims = mat @ np.asarray(vec, dtype=np.float32)   # vectors are L2-normalized
+        k = min(top_k * 3, len(ids))
+        idx = np.argpartition(-sims, k - 1)[:k]
+        idx = idx[np.argsort(-sims[idx])]
+        # express as the same L2 distance the cosine conversion below expects
+        rows = [(ids[i], float(np.sqrt(max(0.0, 2.0 * (1.0 - sims[i]))))) for i in idx]
 
     if not rows:
         db.close()

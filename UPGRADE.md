@@ -29,6 +29,13 @@ This installs:
 
 The embedding model (`all-MiniLM-L6-v2`, ~80MB) downloads automatically on first use. It runs entirely on your CPU — no API keys, no cloud, no GPU needed.
 
+> **Locked-down / restricted host (no Rust, no pip)?** `tokenizers` has a Rust
+> core and may refuse to install where there's no compiler or package index.
+> Skip this step entirely: PACT auto-falls back to a **numpy-only** backend whose
+> model weights ship in the repo (`templates/memory/numpy_only/`). The only thing the
+> target needs is `numpy` (usually already present). A plain clone just works —
+> see [docs/vector-memory.md → Locked-down / restricted install](docs/vector-memory.md#locked-down--restricted-install-no-rust).
+
 ### 2. Run the migration
 
 ```bash
