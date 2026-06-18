@@ -10,13 +10,13 @@
 
 <p align="center">
   <a href="https://buymeacoffee.com/jonathanmr22" target="_blank"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me A Coffee"/></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.13.0-blue?style=for-the-badge" alt="Version 0.13.0 — see CHANGELOG"/></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.14.0-blue?style=for-the-badge" alt="Version 0.14.0 — see CHANGELOG"/></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-current-orange?style=for-the-badge" alt="Changelog"/></a>
   <img src="https://img.shields.io/badge/license-MIT-green?style=for-the-badge" alt="MIT License"/>
 </p>
 
 <p align="center">
-  📜 <a href="CHANGELOG.md"><b>What's new in 0.13.0</b></a> — Bootstrap pack: <code>pact_init.sh</code> interactive scaffolder, <code>session-start-pact-orientation.sh</code> hook that teaches the agent on fresh installs, <a href="QUICKSTART.md">QUICKSTART.md</a> 15-minute walkthrough. Retired the obsolete SYSTEM_MAP / PENDING_WORK references and the meta-layer that was confusing day-one users.
+  📜 <a href="CHANGELOG.md"><b>What's new in 0.14.0</b></a> — Rust-free <a href="docs/vector-memory.md#locked-down--restricted-install-no-rust">numpy-only vector-memory backend</a>: works on locked-down / restricted hosts where the default <code>tokenizers</code>/<code>onnxruntime</code>/<code>sqlite-vec</code> (Rust/binary) deps can't be installed — the embedding weights ship in-repo and the engine auto-falls back to numpy, so a plain clone just works. Plus 7 new cognitive-redirect triggers.
 </p>
 
 <p align="center">
