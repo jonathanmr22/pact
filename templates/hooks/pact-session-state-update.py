@@ -177,6 +177,43 @@ def _parse_list_block(lines: list) -> list:
     return items
 
 
+CHECKPOINT_RE = None
+
+
+def record_checkpoints(ledger: dict, session_id: str, now_iso: str) -> None:
+    """Append the <checkpoint type="..."> blocks of the latest assistant turn to checkpoints_emitted.
+
+    Reads the turn through the harness adapter (lib/harness_adapters/claude_code.py, which honours
+    $CLAUDE_SESSION_FILE), scanning BOTH the visible text and the thinking: a harness may have its agent
+    write checkpoints in its reasoning instead of the reply. One entry per (type, turn) — a turn that
+    makes several tool calls is scanned on each, but recorded once.
+    """
+    global CHECKPOINT_RE
+    import re
+    import importlib.util
+    adapter_path = Path(__file__).resolve().parent / "lib" / "harness_adapters" / "claude_code.py"
+    if not adapter_path.exists():
+        return
+    try:
+        spec = importlib.util.spec_from_file_location("pact_claude_code_adapter", adapter_path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
+        spec.loader.exec_module(mod)
+        art = mod.get_last_assistant_artifacts(session_id=session_id)
+    except Exception:
+        return
+    text = (art.get("thinking") or "") + "\n" + (art.get("text") or "")
+    if CHECKPOINT_RE is None:
+        CHECKPOINT_RE = re.compile(r"<checkpoint\s+type\s*=\s*[\"']([a-z_]+)[\"']")
+    turn = art.get("turn_index", -1)
+    emitted = ledger.setdefault("checkpoints_emitted", [])
+    seen = {(c.get("type"), c.get("turn")) for c in emitted if isinstance(c, dict)}
+    for ctype in dict.fromkeys(CHECKPOINT_RE.findall(text)):
+        if (ctype, turn) not in seen:
+            emitted.append({"type": ctype, "at": now_iso, "turn": turn})
+            seen.add((ctype, turn))
+
+
 def main() -> int:
     if len(sys.argv) < 3:
         return 0
@@ -221,6 +258,7 @@ def main() -> int:
     ledger.setdefault("background_processes", [])
 
     if phase == "post":
+        record_checkpoints(ledger, session_id, now_iso)
         tlower = tool_name.lower()
         for key in ("edit", "write", "bash", "read", "todowrite", "task", "agent"):
             if key in tlower:
@@ -291,7 +329,7 @@ def main() -> int:
     header = (
         "# PACT session state ledger - auto-maintained by pact-session-state-update.py\n"
         "# Read by pact-context-refresh.sh + post-edit-checkpoint-audit.sh\n"
-        "# Schema documented in .claude/PACT_CHECKPOINTS.md\n"
+        "# Checkpoint definitions: CLAUDE.md, Required Checkpoints\n"
         "# Manual edits are NOT preserved across tool calls; adjust hooks instead.\n"
         "\n"
     )

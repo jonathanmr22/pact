@@ -10,13 +10,13 @@
 
 <p align="center">
   <a href="https://buymeacoffee.com/jonathanmr22" target="_blank"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me A Coffee"/></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.14.0-blue?style=for-the-badge" alt="Version 0.14.0 — see CHANGELOG"/></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.15.0-blue?style=for-the-badge" alt="Version 0.15.0 — see CHANGELOG"/></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-current-orange?style=for-the-badge" alt="Changelog"/></a>
   <img src="https://img.shields.io/badge/license-MIT-green?style=for-the-badge" alt="MIT License"/>
 </p>
 
 <p align="center">
-  📜 <a href="CHANGELOG.md"><b>What's new in 0.14.0</b></a> — Rust-free <a href="docs/vector-memory.md#locked-down--restricted-install-no-rust">numpy-only vector-memory backend</a>: works on locked-down / restricted hosts where the default <code>tokenizers</code>/<code>onnxruntime</code>/<code>sqlite-vec</code> (Rust/binary) deps can't be installed — the embedding weights ship in-repo and the engine auto-falls back to numpy, so a plain clone just works. Plus 7 new cognitive-redirect triggers.
+  📜 <a href="CHANGELOG.md"><b>What's new in 0.15.0</b></a> — blocking hooks now really block (Claude Code only blocks on exit 2), hook warnings now reach Claude (additionalContext), checkpoints are recorded in the session ledger, and <a href="docs/vector-memory.md">vector memory</a> indexes skills, knowledge notes, dashboard tasks and the hand-off with hybrid keyword + semantic ranking.
 </p>
 
 <p align="center">

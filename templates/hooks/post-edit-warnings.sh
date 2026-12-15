@@ -18,6 +18,12 @@
 
 INPUT=$(cat)
 
+# Claude Code shows plain stdout/stderr of PreToolUse/PostToolUse hooks (exit 0) to the USER only; context
+# for Claude must go through hookSpecificOutput.additionalContext (code.claude.com/docs/en/hooks).
+pact_context() {  # usage: printf '%s' "$MSG" | pact_context PostToolUse
+  python3 -c 'import json,sys; m=sys.stdin.read().strip(); m and print(json.dumps({"hookSpecificOutput":{"hookEventName":sys.argv[1],"additionalContext":m}}))' "$1"
+}
+
 FILE_PATH=$(echo "$INPUT" | grep -o '"file_path"[[:space:]]*:[[:space:]]*"[^"]*"' \
   | head -1 | sed 's/.*"file_path"[[:space:]]*:[[:space:]]*"//;s/"$//')
 
@@ -244,6 +250,6 @@ print(count)
 fi
 
 if [ -n "$WARNINGS" ]; then
-  echo -e "$WARNINGS" >&2
+  echo -e "$WARNINGS" | pact_context PostToolUse
 fi
 exit 0

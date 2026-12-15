@@ -1,6 +1,6 @@
 # PACT Vector Memory — Semantic Search Across Knowledge
 
-Local semantic search across bugs, solutions, research, and task feedback using local embeddings. No API keys, no cloud. YAML stays authoritative; vector search finds the right file faster.
+Local semantic search across skills, knowledge notes, package knowledge, research, dashboard tasks, the hand-off, bugs, solutions and task feedback, using local embeddings. No API keys, no cloud. YAML stays authoritative; vector search finds the right file faster.
 
 ---
 
@@ -78,14 +78,47 @@ connected machine.
 
 ## What Gets Indexed
 
-| Source | Fields Extracted | Type Tag |
-|--------|-----------------|----------|
-| `bugs/{system}/*.yaml` | title, symptoms, root_cause, resolution, tags | `bug` |
-| `bugs/_SOLUTIONS.yaml` | title, symptom, root_cause, fix, tags | `solution` |
+| Source | What becomes a document | Type Tag |
+|--------|------------------------|----------|
+| `skills/*.yaml`, `skills/**/SKILL.md` | one doc per skill (purpose, triggers, first steps) **plus one small doc per trigger phrase** — a short message matches a short phrase far better than a whole skill | `skill` |
+| `knowledge/**/*.md` | one doc per heading section (long sections windowed); a hit points at `file § heading` | `knowledge` |
+| `knowledge/packages/*.yaml` | package name + its fields | `package` |
 | `knowledge/research/*.yaml` | question, synthesis, decision, tags | `research` |
+| `plans/dashboard/trees/*/streams/*.yaml` | **every task** is its own doc (name, status, due, notes) with its list path as context | `task` |
+| `HANDOFF.yaml` | last session summary + top priorities ("where did we leave off?") | `handoff` |
+| `bugs/{system}/*.yaml` | title, symptoms, root_cause, resolution, tags | `bug` |
+| `bugs/_SOLUTIONS.yaml` | one doc per solution: title, symptom, root_cause, fix, tags | `solution` |
 | `_FEEDBACK.jsonl` | task, score, wrong, right, tags | `feedback` |
 
-Each document is stored with its file path, project name, and metadata. Updates re-embed and replace the existing vector.
+Both layouts are read: `bugs/` or `.claude/bugs/`, `knowledge/` or `docs/reference/`.
+Each document is stored with its file path, project name, and metadata (anchor, title, absolute path).
+**Reindexing is incremental:** a content hash per file (`pact_files` table) means only changed files are
+re-embedded, and docs of deleted files are dropped. `--force` re-embeds everything.
+
+Set `PACT_SKIP_TEMPLATE_SOLUTIONS=1` to leave PACT's generic example solutions (the `SOL-00x` entries
+`pact_init` copies from `templates/bugs/_SOLUTIONS.yaml`) out of the index, e.g. for a non-software project.
+
+---
+
+## Ranking
+
+`score = cosine + KEYWORD_WEIGHT × keyword` and skills get `+ SKILL_BOOST` when ranking:
+
+- **keyword** — IDF-weighted overlap between the query's content words and the doc. A rare word (an
+  account number, a vendor or product name) carries almost full weight; a word in hundreds of docs almost
+  none. Pure embeddings miss exact identifiers; this catches them.
+- **skill boost** — when a procedure and a fact match equally, the procedure wins: the agent should follow
+  the workflow, not rediscover it.
+- **best chunk per file** — results are diverse files, not five sections of one note.
+
+Defaults `PACT_MEMORY_KEYWORD_WEIGHT=0.15`, `PACT_MEMORY_SKILL_BOOST=0.10` (set both to `0` for pure
+cosine). On a 34-question recall eval over a real non-code project (skills, ~130 knowledge articles,
+tasks) these give hit@3 = 1.00 for chat messages and for tool calls, with off-topic queries scoring ≤ 0.38.
+Results carry `score`, `cosine` and `keyword` so callers can threshold on them.
+
+**Shared home project:** `--shared-project home` (or `PACT_SHARED_PROJECT`) admits that project's skills,
+knowledge, research and packages into every other project's results — general procedures ("read a scanned
+PDF") are found from inside any project; its tasks and hand-off are not.
 
 ---
 
@@ -114,17 +147,37 @@ python pact-memory.py query "backup restore" --project myapp
 
 # JSON output (for programmatic use)
 python pact-memory.py query "sync conflict" --json --top 10
+
+# Only confident matches; include a home project's skills/knowledge
+python pact-memory.py query "read this scanned letter" --project taxes --shared-project home --min-score 0.35
 ```
 
-### Reindex all knowledge
+### Reindex all knowledge (incremental)
 ```bash
-python pact-memory.py reindex --project-root /path/to/project
+python pact-memory.py reindex --project-root /path/to/project          # only changed files
+python pact-memory.py reindex --project-root /path/to/project --force  # re-embed everything
 ```
 
-### Index a single file
+### Index / remove a single file
 ```bash
-python pact-memory.py index-file bugs/sync/sync-003.yaml --project myproject
+python pact-memory.py index-file bugs/sync/sync-003.yaml --project myproject   # any indexed type; a deleted file is un-indexed
+python pact-memory.py remove-file knowledge/old-note.md
 ```
+`post-edit-pact-memory.sh` calls `index-file` after every edit of a knowledge file.
+
+### Resident daemon (optional)
+Loading the embedding model costs ~1 s per CLI call. For a harness that queries on every message or tool
+call, run the daemon once; every CLI command then goes through its socket (~10-150 ms) and falls back to
+in-process work if it isn't running:
+```bash
+python pact-memory.py serve --root ~/my-project --projects-dir ~/projects   # rescans every 5 min (--rescan N)
+```
+Socket: `PACT_MEMORY_SOCK` (default `~/.claude/pact-memory.sock`).
+
+### Which Python
+If the embedding deps live in a venv while hooks call plain `python3`, set `PACT_MEMORY_PYTHON` to the
+venv's interpreter: the script re-execs itself into it once. `PACT_MODEL_DIR` points at an existing
+all-MiniLM-L6-v2 folder (`tokenizer.json` + `onnx/model.onnx`) instead of the hf cache.
 
 ### Stats
 ```bash

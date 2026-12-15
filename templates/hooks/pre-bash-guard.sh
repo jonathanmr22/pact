@@ -2,7 +2,8 @@
 # =============================================================================
 # PACT PreToolUse Hook (Bash) — BLOCKS dangerous shell commands
 #
-# Exit 1 = blocked, exit 0 = allowed.
+# Exit 2 = blocked (stderr is the reason Claude sees), exit 0 = allowed.
+# Claude Code only blocks on exit 2; exit 1 is a NON-blocking error and the tool call proceeds.
 #
 # Covers:
 #   - Git safety (no force push main, no --no-verify, no reset --hard)
@@ -15,6 +16,12 @@
 # =============================================================================
 
 INPUT=$(cat)
+
+# Claude Code shows plain stdout/stderr of PreToolUse/PostToolUse hooks (exit 0) to the USER only; context
+# for Claude must go through hookSpecificOutput.additionalContext (code.claude.com/docs/en/hooks).
+pact_context() {  # usage: printf '%s' "$MSG" | pact_context PostToolUse
+  python3 -c 'import json,sys; m=sys.stdin.read().strip(); m and print(json.dumps({"hookSpecificOutput":{"hookEventName":sys.argv[1],"additionalContext":m}}))' "$1"
+}
 
 COMMAND=$(echo "$INPUT" | python3 -c "
 import sys, json
@@ -115,7 +122,7 @@ fi
 
 if [ -n "$VIOLATIONS" ]; then
   echo -e "$VIOLATIONS" >&2
-  exit 1
+  exit 2
 fi
 
 # ============================================================================
@@ -154,7 +161,7 @@ if [ "$PACT_WORKTREE_ENABLED" = true ]; then
         echo "═══ BLOCKED: MERGE APPROVAL EXPIRED ═══" >&2
         echo "  Ask the user again, then: date +%s > \"\${TEMP:-/tmp}/pact_merge_approved.lock\"" >&2
         echo "═════════════════════════════════════════" >&2
-        exit 1
+        exit 2
       fi
     else
       echo "" >&2
@@ -164,7 +171,7 @@ if [ "$PACT_WORKTREE_ENABLED" = true ]; then
       echo "    date +%s > \"\${TEMP:-/tmp}/pact_merge_approved.lock\"" >&2
       echo "  Then re-run the merge." >&2
       echo "═══════════════════════════════════════════════════════════════════" >&2
-      exit 1
+      exit 2
     fi
   fi
 
@@ -181,7 +188,7 @@ if [ "$PACT_WORKTREE_ENABLED" = true ]; then
         echo "═══ BLOCKED: PUSH APPROVAL EXPIRED ═══" >&2
         echo "  Ask the user again, then: date +%s > \"\${TEMP:-/tmp}/pact_merge_approved.lock\"" >&2
         echo "═════════════════════════════════════════" >&2
-        exit 1
+        exit 2
       fi
     else
       echo "" >&2
@@ -191,7 +198,7 @@ if [ "$PACT_WORKTREE_ENABLED" = true ]; then
       echo "    date +%s > \"\${TEMP:-/tmp}/pact_merge_approved.lock\"" >&2
       echo "  Then re-run the push." >&2
       echo "═══════════════════════════════════════════════════════════════════" >&2
-      exit 1
+      exit 2
     fi
   fi
 fi
@@ -220,7 +227,7 @@ if echo "$COMMAND" | grep -qE '^git (commit|push)'; then
       echo "  Recent remote commits you're missing:" >&2
       git log --oneline HEAD..origin/"$CURRENT_BRANCH" 2>/dev/null | head -5 | sed 's/^/    /' >&2
       echo "═════════════════════════════════════════════════════════════" >&2
-      exit 1
+      exit 2
     fi
   fi
 fi
@@ -350,6 +357,7 @@ if echo "$COMMAND" | grep -qE '^git commit'; then
     echo "═══ KNOWLEDGE SYNC (keep the system sharp for future sessions) ═══" >&2
     echo -e "$WARNINGS" >&2
     echo "These are reminders, not blocks." >&2
+    ADVISORY="═══ KNOWLEDGE SYNC (keep the system sharp for future sessions) ═══\n${WARNINGS}These are reminders, not blocks."
     echo "════════════════════════════════════════════════════════════════════" >&2
   fi
 
@@ -398,7 +406,7 @@ if echo "$COMMAND" | grep -qE '^git commit'; then
       echo "    2. git add knowledge/KNOWLEDGE_DIRECTORY.yaml" >&2
       echo "    3. Re-run the commit" >&2
       echo "══════════════════════════════════════════════════" >&2
-      exit 1
+      exit 2
     fi
   fi
 
@@ -428,7 +436,7 @@ if echo "$COMMAND" | grep -qE '^git commit'; then
       echo "    3. git add bugs/" >&2
       echo "    4. Re-run the commit" >&2
       echo "═══════════════════════════════════════" >&2
-      exit 1
+      exit 2
     fi
   fi
 
@@ -440,7 +448,7 @@ if echo "$COMMAND" | grep -qE '^git commit'; then
   #     echo "BLOCKED: Schema/model file staged but no feature_flows/*.yaml updated." >&2
   #     echo "  If this file participates in a feature flow, update that flow's" >&2
   #     echo "  participating_files / invariants, then: git add feature_flows/<flow>.yaml" >&2
-  #     exit 1
+  #     exit 2
   #   fi
   # fi
 
@@ -465,9 +473,10 @@ if echo "$COMMAND" | grep -qE '^git commit'; then
       echo "    2. git add scripts/SCRIPT_CATALOG.yaml" >&2
       echo "    3. Re-run the commit" >&2
       echo "═══════════════════════════════════════════════" >&2
-      exit 1
+      exit 2
     fi
   fi
 fi
 
+if [ -n "${ADVISORY:-}" ]; then printf '%b' "$ADVISORY" | pact_context PreToolUse; fi
 exit 0

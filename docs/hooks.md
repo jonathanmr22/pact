@@ -10,7 +10,7 @@ Shell scripts that block violations before they land. Hooks don't care which mod
 
 | Type | When | Can Block? | Example |
 |------|------|------------|---------|
-| **PreToolUse** | Before a tool executes | Yes — exit 1 blocks | Stopping a file edit that hasn't been read first |
+| **PreToolUse** | Before a tool executes | Yes — exit 2 blocks (exit 1 does NOT) | Stopping a file edit that hasn't been read first |
 | **PostToolUse** | After a tool executes | No — warns only | Flagging that a file is >800 lines |
 | **SessionStart** | When a session begins | No — informational | Registering the session, checking status pages |
 
@@ -97,7 +97,7 @@ Shell scripts that block violations before they land. Hooks don't care which mod
 Logs every file edit with UTC timestamp to `.claude/memory/file_edit_log.yaml`. Used by other hooks for cross-session awareness and staleness detection.
 
 ### post-read-tracker.sh
-Appends normalized file paths to `${PACT_TEMP}/pact_read_files.txt`. Consumed by `pre-edit-rules.sh` for read-before-write enforcement.
+Appends normalized file paths to `${PACT_TEMP}/pact_read_files_<session_id>.txt` (one file per session, so a read in an earlier session doesn't count). Consumed by `pre-edit-rules.sh` for read-before-write enforcement.
 
 ### post-sentry-bug-reminder.sh
 After issue tracker MCP calls, extracts issue IDs and writes a flag file. `pre-edit-rules.sh` reads this flag and blocks source edits until a bug file is created. Non-blocking warning printed with template instructions.
@@ -156,7 +156,10 @@ All hooks source this file for cross-platform compatibility:
 ## Writing Custom Hooks
 
 1. Create a shell script in `.claude/hooks/` (or `plugins/pact/scripts/`)
-2. Exit 1 to block, exit 0 to allow
+2. Exit 2 to block (stderr becomes the reason Claude sees), exit 0 to allow. Claude Code treats
+   exit 1 as a non-blocking error: the tool call proceeds. To give Claude context from a PreToolUse or
+   PostToolUse hook, print JSON `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"..."}}`;
+   plain stdout from those events is NOT shown to Claude (only UserPromptSubmit and SessionStart add plain stdout).
 3. Environment variables available: `$TOOL_NAME`, `$TOOL_INPUT` (JSON), `$FILE_PATH`
 4. Source `pact-common.sh` for utilities
 5. Register in `.claude/settings.local.json` under the appropriate trigger type

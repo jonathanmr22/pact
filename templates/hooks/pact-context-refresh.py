@@ -14,7 +14,8 @@ Decision logic:
   5. About to commit but `done_check` not emitted recently
   6. Tool call count high but no checkpoint emitted at all this session
 
-Output: nudge lines on stdout (Claude Code injects into context).
+Output: hookSpecificOutput.additionalContext JSON (Claude Code does NOT add plain stdout of a
+PreToolUse hook to Claude's context; only UserPromptSubmit/SessionStart do).
 Conservative — only fire when the signal is clear, false positives erode trust.
 """
 from __future__ import annotations
@@ -162,7 +163,7 @@ def main() -> int:
         nudges.append(
             f"PACT NUDGE [bug_fix not emitted]: you've inspected logs / smoke output "
             f"{debug_count} times this session but no <checkpoint type=\"bug_fix\"> "
-            f"has been emitted. Per .claude/PACT_CHECKPOINTS.md, debugging triggers "
+            f"has been emitted. Per CLAUDE.md (Required Checkpoints), debugging triggers "
             f"the bug_fix checkpoint. Trace from observation back to where the bad "
             f"state is PRODUCED, not just where you OBSERVE it."
         )
@@ -227,7 +228,7 @@ def main() -> int:
             f"<checkpoint> blocks have been emitted this session. That pattern "
             f"tends to produce many runs without a single causal-chain trace and "
             f"results shipped without measurement. Re-read "
-            f"`.claude/PACT_CHECKPOINTS.md` and emit the relevant block on the "
+            f"the Required Checkpoints section of CLAUDE.md and emit the relevant block on the "
             f"next trigger."
         )
 
@@ -243,12 +244,10 @@ def main() -> int:
             )
 
     if nudges:
-        print("\n--- PACT context refresh ---")
-        for n in nudges:
-            print(n)
-            print()
-        print("(See .claude/PACT_CHECKPOINTS.md for full definitions. "
-                "Session ledger: .claude/memory/pact_session_state.yaml)")
+        msg = "--- PACT context refresh ---\n" + "\n\n".join(nudges) + (
+            "\n\n(Checkpoint definitions: CLAUDE.md, Required Checkpoints. "
+            "Session ledger: .claude/memory/pact_session_state.yaml)")
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": msg}}))
     return 0
 
 

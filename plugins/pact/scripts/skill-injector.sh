@@ -101,31 +101,35 @@ def load_skills(path):
                 text = f.read()
         except Exception:
             return []
-        # Split into per-skill blocks at "  - name:" lines
-        blocks = re.split(r"\n  - name:\s*", text)
+        # Split into per-skill list items. PACT's own _SKILL_INDEX.yaml template starts each entry with
+        # "- file:" (fields: file / triggers / summary); older indexes start with "- name:". Accept both.
+        blocks = re.split(r"\n\s*- (?=(?:name|file):)", "\n" + text)
         for block in blocks[1:]:
             entry = {}
-            entry["name"] = block.split("\n", 1)[0].strip()
-            file_m = re.search(r"\n    file:\s*(\S+)", block)
+            block = "\n    " + block
+            name_m = re.search(r"\n\s+name:\s*(.+)", block)
+            if name_m:
+                entry["name"] = name_m.group(1).strip().strip('"')
+            file_m = re.search(r"\n\s+file:\s*(\S+)", block)
             if file_m:
                 entry["file"] = file_m.group(1).strip()
-            one_m = re.search(r'\n    one_liner:\s*"?([^"\n]+)"?', block)
+            one_m = re.search(r'\n\s+(?:one_liner|summary):\s*"?([^"\n]+)"?', block)
             if one_m:
                 entry["one_liner"] = one_m.group(1).strip().rstrip('"')
-            # Triggers can be inline list ["a", "b"] OR multi-line block
-            inline_m = re.search(r"\n    triggers:\s*\[(.*?)\]", block, re.DOTALL)
+            # Triggers can be inline list ["a", "b"] / [a, b] OR multi-line block
+            inline_m = re.search(r"\n\s+triggers:\s*\[(.*?)\]", block, re.DOTALL)
             triggers = []
             if inline_m:
-                triggers = re.findall(r'"([^"]+)"', inline_m.group(1))
+                triggers = [t.strip().strip('"').strip("'") for t in inline_m.group(1).split(",") if t.strip()]
             else:
-                multi_m = re.search(r"\n    triggers:\n((?:      - .+\n?)+)", block)
+                multi_m = re.search(r"\n\s+triggers:\n((?:\s+- .+\n?)+)", block)
                 if multi_m:
                     for line in multi_m.group(1).strip().splitlines():
                         v = line.strip().lstrip("-").strip().strip('"')
                         if v:
                             triggers.append(v)
             entry["triggers"] = triggers
-            if entry.get("name") and entry.get("triggers"):
+            if (entry.get("name") or entry.get("file")) and entry.get("triggers"):
                 skills.append(entry)
         return skills
 
@@ -136,10 +140,11 @@ if not skills:
 # Match
 matches = []
 for skill in skills:
-    name = skill.get("name", "")
+    # PACT's _SKILL_INDEX.yaml template has file/triggers/summary (no name/one_liner): derive them.
+    file_path = skill.get("file") or f"skills/{skill.get('name', '')}.yaml"
+    name = skill.get("name") or Path(file_path).stem
     triggers = skill.get("triggers", []) or []
-    file_path = skill.get("file", f"skills/{name}.yaml")
-    one_liner = skill.get("one_liner", "")
+    one_liner = skill.get("one_liner") or skill.get("summary", "")
     matched_trigger = None
     for trigger in triggers:
         if not isinstance(trigger, str) or not trigger:

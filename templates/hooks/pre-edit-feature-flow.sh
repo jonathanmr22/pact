@@ -4,7 +4,8 @@
 # feature flow document. Forces writing a lifecycle flow before touching
 # security, auth, encryption, database core, or other high-risk code.
 #
-# Exit 1 = blocked, exit 0 = allowed.
+# Exit 2 = blocked (stderr is the reason Claude sees), exit 0 = allowed.
+# Claude Code only blocks on exit 2; exit 1 is a NON-blocking error and the tool call proceeds.
 #
 # CUSTOMIZE: Edit CRITICAL_PATTERNS and get_flow_category() for your project.
 # =============================================================================
@@ -122,7 +123,7 @@ Before modifying this file, you MUST:
 
 See the feature_flow.yaml template for the YAML format.
 EOF
-  exit 1
+  exit 2
 fi
 
 exit 0

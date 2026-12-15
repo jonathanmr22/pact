@@ -7,6 +7,67 @@ PACT uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.15.0] — 2026-12-14
+
+Found while running PACT unmodified under a second, non-Claude agent harness (through the
+MULTI_AGENT.md adapter pattern): several hooks were not doing what their headers say under Claude Code itself.
+
+### Fixed — blocking hooks did not block (exit 1 → exit 2)
+
+Claude Code blocks a tool call **only on exit code 2**; any other non-zero exit is a *non-blocking error* and
+the call proceeds (code.claude.com/docs/en/hooks). PACT's pre-hooks blocked with `exit 1`, so every
+"BLOCKED: …" in `pre-bash-guard.sh` (force-push, `reset --hard`, bug-file / KNOWLEDGE_DIRECTORY / script-catalog
+pairing on commit), `pre-edit-rules.sh` (read-before-write, hardcoded secrets, script-catalog gate, issue gate),
+`pre-edit-feature-flow.sh` and `pre-write-existence-check.py` printed its message and then let the action run.
+All now exit 2 (templates/hooks and plugins/pact/scripts); `docs/hooks.md` corrected.
+
+### Fixed — warnings Claude never saw (plain stdout → `additionalContext`)
+
+Plain stdout of a PreToolUse/PostToolUse hook (and stderr on exit 0) is shown to the user, not added to
+Claude's context; only UserPromptSubmit/SessionStart take plain stdout. These hooks now emit
+`hookSpecificOutput.additionalContext`: `post-edit-progress-check.sh` (breadcrumb staleness),
+`pact-context-refresh.py` (ledger nudges), `dashboard-yaml-followup.sh`, `post-edit-warnings.sh`,
+`post-edit-preflight.sh`, `post-sentry-bug-reminder.sh`, `silent-linter.sh`, and `pre-bash-guard.sh`'s
+commit-time KNOWLEDGE SYNC reminders. The plugin's `post-edit-progress-check.sh` copies (still on the
+pre-HANDOFF `PENDING_WORK.yaml` logic) are synced from the template.
+
+### Fixed — checkpoints were never recorded
+
+Nothing wrote the ledger's `checkpoints_emitted`, so `pact-context-refresh`'s "zero checkpoints in N tool calls"
+nudge fired every session and "commit without done_check" / "debugging without bug_fix" could never clear.
+`pact-session-state-update.py` now reads the latest assistant turn through `lib/harness_adapters/claude_code.py`
+(visible text AND thinking, so a harness that keeps checkpoints in the model's reasoning works too) and
+records each `<checkpoint type="…">` once per turn. References to the never-shipped
+`.claude/PACT_CHECKPOINTS.md` now point at CLAUDE.md's Required Checkpoints section.
+
+### Fixed — skill-injector vs PACT's own skill index
+
+`skill-injector.sh` read `name`/`one_liner`, but `templates/skills/_SKILL_INDEX.yaml` entries are
+`file`/`triggers`/`summary`: matched skills were announced with a blank name, and without PyYAML the fallback
+parser (which split on `- name:` and only understood quoted triggers) found no skills at all. Name now falls
+back to the file stem, one-liner to `summary`; the fallback parser accepts both entry styles and unquoted lists.
+
+### Fixed — read-before-write passed forever
+
+`post-read-tracker.sh` appended to one global `pact_read_files.txt` that was never cleared, so a file read in
+any earlier session satisfied read-before-write. The tracker is now per session
+(`pact_read_files_<session_id>.txt`), in both `post-read-tracker.sh` and `pre-edit-rules.sh`; the two also
+agree on the temp dir now (`${TEMP:-${TMP:-/tmp}}`).
+
+### Added — vector memory indexes skills, knowledge, tasks and the hand-off
+
+`templates/memory/pact-memory.py` (same schema, same CLI, both backends) now indexes `skills/` (one doc per
+skill + one per trigger phrase), `knowledge/**/*.md` chunked by heading, `knowledge/packages/`, every
+dashboard task, and `HANDOFF.yaml`, in addition to bugs/solutions/research/feedback. Ranking adds
+IDF-weighted keyword overlap and a skill boost (env-tunable; 0/0 = pure cosine), best chunk per file.
+Reindex is incremental by content hash (`pact_files`), `index-file` handles every type (and un-indexes deleted
+files), plus `remove-file`, `--force`, `--min-score`, `--shared-project`, an optional resident daemon
+(`serve`: ~10-150 ms queries instead of a ~1 s model load per call), `PACT_MEMORY_PYTHON` (re-exec into the
+interpreter that has the deps) and `PACT_MODEL_DIR`. On a 34-question recall eval over a real non-code
+project: hit@3 = 1.00 for chat messages and for tool calls. See docs/vector-memory.md.
+
+---
+
 ## [0.14.0] — 2026-06-17
 
 ### Added — Rust-free / numpy-only vector-memory backend

@@ -2,7 +2,8 @@
 # =============================================================================
 # PACT PreToolUse Hook — BLOCKS edits that violate project rules
 #
-# Exit 1 = blocked, exit 0 = allowed.
+# Exit 2 = blocked (stderr is the reason Claude sees), exit 0 = allowed.
+# Claude Code only blocks on exit 2; exit 1 is a NON-blocking error and the tool call proceeds.
 #
 # Ships with sensible defaults (hardcoded secrets, read-before-write, issue
 # tracker gate). Customize by adding patterns for your project.
@@ -12,6 +13,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/pact-common.sh"
 
 INPUT=$(cat)
+# Per-session read tracking: a file read in an EARLIER session must not satisfy read-before-write now.
+PACT_SID=$(echo "$INPUT" | grep -o '"session_id"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/.*"session_id"[[:space:]]*:[[:space:]]*"//;s/"$//;s/[^A-Za-z0-9_.-]/_/g')
 
 FILE_PATH=$(echo "$INPUT" | grep -o '"file_path"[[:space:]]*:[[:space:]]*"[^"]*"' \
   | head -1 | sed 's/.*"file_path"[[:space:]]*:[[:space:]]*"//;s/"$//')
@@ -36,7 +39,7 @@ if [ -f "$ISSUE_FLAG" ] && [ -s "$ISSUE_FLAG" ]; then
   # Only gate source file edits — bug files, docs, tests are always allowed
   if echo "$FILE_PATH" | grep -qiE '[/\\](lib|src|app|packages)[/\\]'; then
     BUG_FILED=false
-    TRACK_FILE="${PACT_TEMP}/pact_read_files.txt"
+    TRACK_FILE="${PACT_TEMP}/pact_read_files_${PACT_SID:-default}.txt"
     if [ -f "$TRACK_FILE" ] && grep -qiE '\bugs/.*\.yaml' "$TRACK_FILE" 2>/dev/null; then
       BUG_FILED=true
     fi
@@ -51,7 +54,7 @@ if [ -f "$ISSUE_FLAG" ] && [ -s "$ISSUE_FLAG" ]; then
       echo "BLOCKED: You fetched issue(s) [${PENDING}] but have NOT created a bug file yet." >&2
       echo "  Create bugs/{system}/{system}-NNN.yaml BEFORE editing source code." >&2
       echo "  Template: bugs/_INDEX.yaml" >&2
-      exit 1
+      exit 2
     fi
   fi
 fi
@@ -88,7 +91,7 @@ if offenders:
     echo "  Common offenders: em-dash (use - or --), en-dash (use -), smart quotes, ellipsis (use ...)" >&2
     echo "  Fix: replace with ASCII equivalents before saving." >&2
     echo "$PS1_CHECK" | tail -n +2 | sed 's/^/  /' >&2
-    exit 1
+    exit 2
   fi
 fi
 
@@ -109,7 +112,7 @@ fi
 # ============================================================================
 # READ-BEFORE-WRITE: Agent must read a file before editing it
 # ============================================================================
-TRACK_FILE="${PACT_TEMP}/pact_read_files.txt"
+TRACK_FILE="${PACT_TEMP}/pact_read_files_${PACT_SID:-default}.txt"
 NORM_PATH=$(echo "$FILE_PATH" | sed 's|\\|/|g' | tr '[:upper:]' '[:lower:]')
 if [ -f "$FILE_PATH" ] && [ -f "$TRACK_FILE" ]; then
   if ! grep -qF "$NORM_PATH" "$TRACK_FILE" 2>/dev/null; then
@@ -175,6 +178,6 @@ fi
 # ============================================================================
 if [ -n "$VIOLATIONS" ]; then
   echo -e "$VIOLATIONS" >&2
-  exit 1
+  exit 2
 fi
 exit 0

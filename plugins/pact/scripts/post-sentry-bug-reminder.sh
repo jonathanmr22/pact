@@ -18,6 +18,12 @@ source "$SCRIPT_DIR/pact-common.sh"
 
 INPUT=$(cat)
 
+# Claude Code shows plain stdout/stderr of PreToolUse/PostToolUse hooks (exit 0) to the USER only; context
+# for Claude must go through hookSpecificOutput.additionalContext (code.claude.com/docs/en/hooks).
+pact_context() {  # usage: printf '%s' "$MSG" | pact_context PostToolUse
+  python3 -c 'import json,sys; m=sys.stdin.read().strip(); m and print(json.dumps({"hookSpecificOutput":{"hookEventName":sys.argv[1],"additionalContext":m}}))' "$1"
+}
+
 TOOL_OUTPUT=$(echo "$INPUT" | $PACT_PYTHON -c "
 import sys, json
 d = json.load(sys.stdin)
@@ -38,7 +44,7 @@ FLAG_FILE="${PACT_TEMP}/pact_issue_pending.txt"
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 echo "${ISSUE_ID} ${TIMESTAMP}" >> "$FLAG_FILE"
 
-echo ""
+{
 echo "═══ BUG TRACKER: DOCUMENT BEFORE FIXING ═══"
 echo "  Issue fetched: ${ISSUE_ID}"
 echo ""
@@ -50,5 +56,6 @@ echo "  will BLOCK edits until a bug file exists."
 echo ""
 echo "  Template: bugs/_INDEX.yaml"
 echo "═════════════════════════════════════════════"
+} | pact_context PostToolUse
 
 exit 0

@@ -116,7 +116,7 @@ ones POST-action and warns.
 - Hard guarantees (Claude can skip emitting a checkpoint and the action still happens)
 - Real-time blocking (checkpoints are reasoning, not enforcement)
 
-**Files:** `.claude/PACT_CHECKPOINTS.md` (definitions),
+**Files:** `CLAUDE.md` § Required Checkpoints (definitions),
 `.claude/hooks/post-edit-checkpoint-audit.sh` (audit detector)
 
 ---

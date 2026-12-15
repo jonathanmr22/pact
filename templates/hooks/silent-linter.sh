@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Claude Code shows plain stdout/stderr of PreToolUse/PostToolUse hooks (exit 0) to the USER only; context
+# for Claude must go through hookSpecificOutput.additionalContext (code.claude.com/docs/en/hooks).
+pact_context() {  # usage: printf '%s' "$MSG" | pact_context PostToolUse
+  python3 -c 'import json,sys; m=sys.stdin.read().strip(); m and print(json.dumps({"hookSpecificOutput":{"hookEventName":sys.argv[1],"additionalContext":m}}))' "$1"
+}
 # =============================================================================
 # PACT PostToolUse Hook — Silent linter (only surfaces errors)
 #
@@ -25,6 +30,6 @@ OUTPUT=$(dart analyze lib 2>&1)
 # Rust:       'error\[E'
 
 if echo "$OUTPUT" | grep -q 'error •\|warning •'; then
-  echo "$OUTPUT" | grep 'error •\|warning •' >&2
+  echo "$OUTPUT" | grep 'error •\|warning •' | pact_context PostToolUse
 fi
 exit 0

@@ -20,7 +20,8 @@ Bypass:
 
 Output protocol (Claude Code hook spec):
   exit 0  → allow (optionally emit hookSpecificOutput on stdout for advisory)
-  exit 1  → block; stderr is surfaced to the model
+  exit 2  → block; stderr is surfaced to the model (Claude Code blocks ONLY on exit 2;
+           exit 1 is a non-blocking error and the Write would proceed)
 """
 from __future__ import annotations
 import json
@@ -282,7 +283,7 @@ def main() -> int:
         "  view; this hook stops the duplicate at the moment of writing.",
     ])
     print("\n".join(out), file=sys.stderr)
-    return 1
+    return 2
 
 
 if __name__ == "__main__":

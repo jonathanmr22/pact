@@ -27,6 +27,12 @@ STALE_THRESHOLD=30
 
 INPUT=$(cat)
 
+# Claude Code shows plain stdout/stderr of PreToolUse/PostToolUse hooks (exit 0) to the USER only; context
+# for Claude must go through hookSpecificOutput.additionalContext (code.claude.com/docs/en/hooks).
+pact_context() {  # usage: printf '%s' "$MSG" | pact_context PostToolUse
+  python3 -c 'import json,sys; m=sys.stdin.read().strip(); m and print(json.dumps({"hookSpecificOutput":{"hookEventName":sys.argv[1],"additionalContext":m}}))' "$1"
+}
+
 FILE_PATH=$(echo "$INPUT" | grep -o '"file_path"[[:space:]]*:[[:space:]]*"[^"]*"' \
   | head -1 | sed 's/.*"file_path"[[:space:]]*:[[:space:]]*"//;s/"$//')
 
@@ -62,7 +68,9 @@ else
   EDITS_SINCE=$(tail -n "$REMAINING" "$LOG_FILE" | grep -c "^  - file:" 2>/dev/null || echo "0")
 fi
 
+MSG=""
 if [ "$EDITS_SINCE" -ge "$STALE_THRESHOLD" ]; then
+  MSG=$(
   echo "BREADCRUMB CHECK: You've made $EDITS_SINCE source edits since last updating HANDOFF.yaml or any dashboard stream."
   echo ""
   echo "If a future session opened HANDOFF.yaml right now, would they know:"
@@ -72,6 +80,7 @@ if [ "$EDITS_SINCE" -ge "$STALE_THRESHOLD" ]; then
   echo ""
   echo "Update HANDOFF.yaml or the relevant plans/dashboard/trees/.../streams/*.yaml before continuing."
   echo "This warning repeats every $STALE_THRESHOLD edits until you update it."
+  )
 fi
 
 # Time-based staleness via marker file
@@ -83,13 +92,15 @@ if [ -f "$MARKER" ]; then
   # 20 minutes = 1200 seconds
   if [ "$ELAPSED" -gt 1200 ]; then
     MINUTES=$(( ELAPSED / 60 ))
-    echo ""
-    echo "TIME CHECK: ${MINUTES} minutes since last progress breadcrumb."
-    echo "Long operations need periodic breadcrumbs — update HANDOFF.yaml or the relevant dashboard stream now."
+    MSG="${MSG}
+
+TIME CHECK: ${MINUTES} minutes since last progress breadcrumb.
+Long operations need periodic breadcrumbs — update HANDOFF.yaml or the relevant dashboard stream now."
   fi
 else
   # No marker exists — create one on first run
   date +%s > "$MARKER"
 fi
 
+printf '%b' "$MSG" | pact_context PostToolUse
 exit 0
