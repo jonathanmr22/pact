@@ -132,7 +132,7 @@ def _numpy_model_dir():
     snapshot that has had an npz staged alongside its tokenizer.json.
     """
     import glob
-    here = os.path.dirname(os.path.abspath(__file__))
+    here = os.path.dirname(os.path.realpath(__file__))
     cache = os.path.join(os.path.expanduser('~'), '.cache', 'pact-models')
     candidates = [
         os.environ.get('PACT_NUMPY_MODEL_DIR'),
@@ -155,7 +155,7 @@ def _init_pure_embed(reason=None):
             'Rust-free bundle was found. Build one with '
             'templates/memory/numpy_only/build_numpy_bundle.py and set PACT_NUMPY_MODEL_DIR '
             'to its folder. Original error: %r' % (reason,))
-    numpy_only_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'numpy_only')
+    numpy_only_dir = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'numpy_only')
     if numpy_only_dir not in sys.path:
         sys.path.insert(0, numpy_only_dir)
     import pact_embed_pure as pep
